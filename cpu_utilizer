@@ -1,0 +1,36 @@
+import os
+import time
+import numpy as np
+from concurrent.futures import ProcessPoolExecutor
+
+def dsp_pipeline(audio_chunk: np.ndarray) -> np.ndarray:
+    # Simulate heavy spectral + nonlinear DSP (FFT filtering + waveshaping)
+    spectrum = np.fft.rfft(audio_chunk)
+    envelope = np.exp(-np.linspace(0, 5, len(spectrum)))
+    filtered = np.fft.irfft(spectrum * envelope)
+    
+    for _ in range(15):
+        filtered = np.tanh(filtered * 1.5)
+    return filtered
+
+if __name__ == "__main__":
+    # 64 chunks of 65,536 samples (~95 seconds of 44.1 kHz mono audio)
+    num_chunks = 64
+    chunk_size = 65_536
+    chunks = [np.random.randn(chunk_size).astype(np.float32) for _ in range(num_chunks)]
+    workers = os.cpu_count() or 4
+
+    # 1. Sequential Baseline
+    t0 = time.perf_counter()
+    seq_out = [dsp_pipeline(c) for c in chunks]
+    seq_time = time.perf_counter() - t0
+
+    # 2. Process-Based Parallel Execution
+    t0 = time.perf_counter()
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        proc_out = list(pool.map(dsp_pipeline, chunks, chunksize=2))
+    proc_time = time.perf_counter() - t0
+
+    total_samples = num_chunks * chunk_size
+    print(f"Sequential Throughput: {total_samples / seq_time / 1e6:.2f} MSamples/s ({seq_time:.3f}s)")
+    print(f"Process Throughput:    {total_samples / proc_time / 1e6:.2f} MSamples/s ({proc_time:.3f}s)")
